@@ -72,6 +72,8 @@ fn selection_text_refs(lines: &[&ScriptLine], selection: SelectionRange) -> Stri
 #[derive(Default)]
 pub struct ScriptViewState {
     selection: Option<SelectionRange>,
+    /// 選択の固定端と可動端。Shift+矢印で可動端だけを動かす。
+    selection_anchor: Option<(SelectionPoint, SelectionPoint)>,
     drag_start: Option<(SelectionPoint, Pos2)>,
     pressed_timeline: Option<Option<usize>>,
     drag_exceeded_threshold: bool,
@@ -87,6 +89,7 @@ impl ScriptViewState {
 
     pub fn clear_selection(&mut self) {
         self.selection = None;
+        self.selection_anchor = None;
         self.drag_start = None;
         self.pressed_timeline = None;
         self.drag_exceeded_threshold = false;
@@ -417,6 +420,7 @@ pub fn draw_script(
         && let Some(hit) = line_at_pointer(ui.ctx(), &hit_lines, script_rect)
     {
         view_state.selection = None;
+        view_state.selection_anchor = None;
         view_state.drag_start = None;
         view_state.pressed_timeline = Some(hit.timeline_index);
         view_state.drag_exceeded_threshold = false;
@@ -433,6 +437,35 @@ pub fn draw_script(
         view_state.drag_exceeded_threshold = true;
         if let Some(end) = selection_point_at_or_nearest(&hit_lines, pointer) {
             view_state.selection = Some(SelectionRange::new(start, end));
+            view_state.selection_anchor = Some((start, end));
+        }
+    }
+    if view_state.drag_start.is_none()
+        && let Some((anchor, focus)) = view_state.selection_anchor
+    {
+        let direction = ui.ctx().input_mut(|input| {
+            [
+                (egui::Key::ArrowLeft, SelectionMove::Left),
+                (egui::Key::ArrowRight, SelectionMove::Right),
+                (egui::Key::ArrowUp, SelectionMove::Up),
+                (egui::Key::ArrowDown, SelectionMove::Down),
+            ]
+            .into_iter()
+            .find(|(key, _)| input.consume_key(egui::Modifiers::SHIFT, *key))
+            .map(|(_, direction)| direction)
+        });
+        if let Some(direction) = direction {
+            let lines = items
+                .iter()
+                .filter_map(|item| match item {
+                    ScriptItem::Line(line) => Some(line),
+                    ScriptItem::Scene(_) => None,
+                })
+                .collect::<Vec<_>>();
+            let focus = move_selection_focus(&lines, focus, direction);
+            view_state.selection = Some(SelectionRange::new(anchor, focus));
+            view_state.selection_anchor = Some((anchor, focus));
+            ui.ctx().request_repaint();
         }
     }
     if ui
@@ -460,6 +493,104 @@ pub fn draw_script(
         copy_selection(ui.ctx(), items, view_state.selection);
     }
     seek_to
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SelectionMove {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// 行内で選択の最小単位(通常文字1つ、またはルビ付き語1つ)の開始文字位置を返す。
+fn line_unit_starts(line: &ScriptLine) -> Vec<usize> {
+    let mut starts = Vec::new();
+    let mut character = 0;
+    for segment in &line.segs {
+        match segment {
+            Seg::Plain(plain) => {
+                for _ in plain.chars() {
+                    starts.push(character);
+                    character += 1;
+                }
+            }
+            Seg::Ruby { base, .. } => {
+                starts.push(character);
+                character += base.chars().count();
+            }
+        }
+    }
+    starts
+}
+
+fn move_selection_focus(
+    lines: &[&ScriptLine],
+    focus: SelectionPoint,
+    direction: SelectionMove,
+) -> SelectionPoint {
+    let Some(line) = lines.get(focus.line) else {
+        return focus;
+    };
+    let starts = line_unit_starts(line);
+    let unit = starts.iter().rposition(|start| *start <= focus.character);
+    let first_of = |line_index: usize| {
+        line_unit_starts(lines[line_index])
+            .first()
+            .copied()
+            .unwrap_or(0)
+    };
+    let last_of = |line_index: usize| {
+        line_unit_starts(lines[line_index])
+            .last()
+            .copied()
+            .unwrap_or(0)
+    };
+    match direction {
+        SelectionMove::Left => match unit {
+            Some(unit) if unit > 0 => SelectionPoint {
+                line: focus.line,
+                character: starts[unit - 1],
+            },
+            _ if focus.line > 0 => SelectionPoint {
+                line: focus.line - 1,
+                character: last_of(focus.line - 1),
+            },
+            _ => focus,
+        },
+        SelectionMove::Right => match unit {
+            Some(unit) if unit + 1 < starts.len() => SelectionPoint {
+                line: focus.line,
+                character: starts[unit + 1],
+            },
+            _ if focus.line + 1 < lines.len() => SelectionPoint {
+                line: focus.line + 1,
+                character: first_of(focus.line + 1),
+            },
+            _ => focus,
+        },
+        SelectionMove::Up | SelectionMove::Down => {
+            let target = if direction == SelectionMove::Up {
+                focus.line.checked_sub(1)
+            } else {
+                (focus.line + 1 < lines.len()).then_some(focus.line + 1)
+            };
+            let Some(target) = target else {
+                return focus;
+            };
+            let target_starts = line_unit_starts(lines[target]);
+            let character = target_starts
+                .iter()
+                .rposition(|start| *start <= focus.character)
+                .map(|index| target_starts[index])
+                .or_else(|| target_starts.first().copied())
+                .unwrap_or(0);
+            SelectionPoint {
+                line: target,
+                character,
+            }
+        }
+    }
 }
 
 struct HitToken {
@@ -954,6 +1085,54 @@ mod tests {
         assert_eq!(
             selection_text(&selection_lines(), selection),
             "[S01-L001] 蒼真:'東京|とうきょう'後\n[S01-L002] 大和:次の行"
+        );
+    }
+
+    #[test]
+    fn shift_arrow_moves_focus_one_unit_and_crosses_lines() {
+        let lines = selection_lines();
+        let refs = lines.iter().collect::<Vec<_>>();
+        let at = |line, character| SelectionPoint { line, character };
+        // 行0は 前(0) 東京(1-2、ルビ1語) 後(3)
+        assert_eq!(
+            move_selection_focus(&refs, at(0, 0), SelectionMove::Right),
+            at(0, 1)
+        );
+        assert_eq!(
+            move_selection_focus(&refs, at(0, 1), SelectionMove::Right),
+            at(0, 3)
+        );
+        assert_eq!(
+            move_selection_focus(&refs, at(0, 3), SelectionMove::Left),
+            at(0, 1)
+        );
+        assert_eq!(
+            move_selection_focus(&refs, at(0, 3), SelectionMove::Right),
+            at(1, 0)
+        );
+        assert_eq!(
+            move_selection_focus(&refs, at(1, 0), SelectionMove::Left),
+            at(0, 3)
+        );
+        assert_eq!(
+            move_selection_focus(&refs, at(0, 0), SelectionMove::Left),
+            at(0, 0)
+        );
+        assert_eq!(
+            move_selection_focus(&refs, at(1, 2), SelectionMove::Right),
+            at(1, 2)
+        );
+        assert_eq!(
+            move_selection_focus(&refs, at(1, 2), SelectionMove::Up),
+            at(0, 1)
+        );
+        assert_eq!(
+            move_selection_focus(&refs, at(0, 3), SelectionMove::Down),
+            at(1, 2)
+        );
+        assert_eq!(
+            move_selection_focus(&refs, at(0, 0), SelectionMove::Up),
+            at(0, 0)
         );
     }
 
