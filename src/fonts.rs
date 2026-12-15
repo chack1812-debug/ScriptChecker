@@ -70,18 +70,25 @@ pub fn install_japanese_font(ctx: &egui::Context) -> Result<(), String> {
     Ok(())
 }
 
+/// `fc-match -f '%{family}|%{file}'` の出力から、日本語フォントのパスだけを取り出す。
+/// 非 CJK のフォールバック(DejaVu など)は None。
+pub(crate) fn parse_fc_match(output: &str) -> Option<PathBuf> {
+    let (family, file) = output.trim().split_once('|')?;
+    let file = file.trim();
+    let is_japanese = ["CJK", "Gothic", "ゴシック"]
+        .iter()
+        .any(|key| family.contains(key));
+    (is_japanese && !file.is_empty()).then(|| PathBuf::from(file))
+}
+
 fn fc_match_font() -> Option<(String, Vec<u8>)> {
     let out = std::process::Command::new("fc-match")
-        .args(["-f", "%{file}", "Noto Sans CJK JP"])
+        .args(["-f", "%{family}|%{file}", "Noto Sans CJK JP:lang=ja"])
         .output()
         .ok()?;
-    let path = String::from_utf8(out.stdout).ok()?;
-    let path = path.trim();
-    if path.is_empty() {
-        return None;
-    }
-    let bytes = std::fs::read(path).ok()?;
-    Some((path.to_owned(), bytes))
+    let path = parse_fc_match(&String::from_utf8(out.stdout).ok()?)?;
+    let bytes = std::fs::read(&path).ok()?;
+    Some((path.to_string_lossy().into_owned(), bytes))
 }
 
 #[cfg(test)]
@@ -112,8 +119,26 @@ mod tests {
         let c = font_candidates(false);
         assert!(c.iter().any(|(_, p)| {
             let s = p.to_string_lossy();
-            s.contains("IPAexGothic") || s.contains("ipag")
+            s.contains("ipaexg.ttf")
         }));
+        assert!(c.iter().any(|(_, p)| p.to_string_lossy().contains("ipag.ttf")));
+    }
+
+    #[test]
+    fn parse_fc_match_accepts_cjk_family() {
+        let out = "Noto Sans CJK JP,Noto Sans CJK JP Regular|/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc";
+        assert_eq!(
+            parse_fc_match(out),
+            Some(PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"))
+        );
+        assert!(parse_fc_match("IPAexGothic|/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf").is_some());
+    }
+
+    #[test]
+    fn parse_fc_match_rejects_non_cjk_fallback() {
+        assert_eq!(parse_fc_match("DejaVu Sans|/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"), None);
+        assert_eq!(parse_fc_match(""), None);
+        assert_eq!(parse_fc_match("garbage"), None);
     }
 
     #[test]
