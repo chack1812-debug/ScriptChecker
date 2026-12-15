@@ -23,8 +23,9 @@ bin="$target/release/scriptchecker"
 [ -x "$bin" ] || { echo "ビルド成果物がありません: $bin" >&2; exit 1; }
 
 echo "動的依存:"
-ldd "$bin" | sed 's/^/  /'
-if ldd "$bin" | grep -q 'not found'; then
+deps="$(ldd "$bin")"
+sed 's/^/  /' <<<"$deps"
+if grep -q 'not found' <<<"$deps"; then
     echo "未解決の動的依存があります" >&2; exit 1
 fi
 glibc_need="$(objdump -T "$bin" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1 || true)"

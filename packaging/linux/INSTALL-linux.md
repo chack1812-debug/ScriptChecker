@@ -11,6 +11,7 @@
 | `fonts-noto-cjk` | 日本語の表示 |
 | `libwayland-client0`・`libxkbcommon0`・`libxkbcommon-x11-0`・`libegl1`・`libgl1`・`libgl1-mesa-dri`・`libvulkan1` | 画面表示 |
 | `xdg-desktop-portal`・`xdg-desktop-portal-gtk` | 台本を開くファイル選択ダイアログ |
+| `zenity` | エラー表示・ファイル選択の予備(これが無いと失敗時に何も表示されない) |
 
 ## 導入
 
@@ -23,7 +24,7 @@ cd ScriptChecker_v<版>
 
 オプション: `--no-apt`(apt の導入を省く)、`--force`(Ubuntu 26.04 以外でも続ける。動く保証はない)、`-h`(使い方の表示)。
 
-`~/.local/bin` が PATH に無いときは、`~/.profile` に `export PATH="$HOME/.local/bin:$PATH"` を足す。
+`~/.local/bin` が PATH に無いときは、まずログインし直す(Ubuntu 標準の `~/.profile` は `~/.local/bin` があれば PATH に加える。`~/.local/bin/scriptchecker` で直接起動してもよい)。それでも PATH に無ければ、`~/.profile` に `export PATH="$HOME/.local/bin:$PATH"` を足す。
 
 ## 起動
 

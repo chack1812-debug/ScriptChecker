@@ -36,7 +36,7 @@ if [ "$(id -u)" -ne 0 ]; then sudo_cmd="sudo"; fi
 # 2. 依存パッケージ。音声(libasound2t64)、日本語フォント(fonts-noto-cjk)、
 #    画面表示(wayland / xkbcommon / EGL / GL)、台本を開くダイアログ(xdg-desktop-portal)。
 if [ "$use_apt" -eq 1 ]; then
-    pkgs="libasound2t64 fonts-noto-cjk libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 libegl1 libgl1 libgl1-mesa-dri libvulkan1 xdg-desktop-portal xdg-desktop-portal-gtk"
+    pkgs="libasound2t64 fonts-noto-cjk libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 libegl1 libgl1 libgl1-mesa-dri libvulkan1 xdg-desktop-portal xdg-desktop-portal-gtk zenity"
     echo "依存パッケージを入れます($pkgs)"
     $sudo_cmd apt-get update
     # shellcheck disable=SC2086
@@ -65,7 +65,7 @@ else
 fi
 case ":$PATH:" in
     *":$bin_dir:"*) ;;
-    *) echo "[注意] $bin_dir が PATH にありません。~/.profile などに export PATH=\"$bin_dir:\$PATH\" を足してください。" ;;
+    *) echo "[注意] $bin_dir が PATH にありません。Ubuntu 標準の ~/.profile は ~/.local/bin があれば PATH に加えるので、いったんログインし直してください(または $bin_dir/scriptchecker で直接起動できます)。それでも PATH に無ければ、~/.profile などに export PATH=\"$bin_dir:\$PATH\" を足してください。" ;;
 esac
 font_info="$(fc-match -f '%{family}|%{file}' 'sans:lang=ja' 2>/dev/null || true)"
 case "${font_info%%|*}" in

@@ -16,9 +16,9 @@ YouTube 番組制作の公開前チェックを助ける、Windows と Linux (Ub
 - 配布ページ: <https://umacodeworks.jp/scriptchecker.html>
 - v0.1.22 の zip(直接): <https://umacodeworks.jp/downloads/ScriptChecker_v0.1.22.zip>
 
-Linux 版(Ubuntu 26.04 x86_64 専用、`ScriptChecker_v0.1.23_linux-x86_64.tar.gz`)は、同じ配布ページで配布予定です。導入手順は「Linux」の節を参照してください。
-
 zip には `scriptchecker.exe`・`README.md`・`LICENSE`・`THIRD-PARTY-NOTICES.txt` が入っています。展開して `scriptchecker.exe` を実行するだけで使えます(インストール不要)。配布用 zip は `scripts\package.ps1`、Linux 用の tar.gz は `scripts/package-linux.sh`(Ubuntu 26.04 上で実行)で作れます。
+
+Linux 版(Ubuntu 26.04 x86_64 専用、`ScriptChecker_v0.1.23_linux-x86_64.tar.gz`)は、同じ配布ページで配布予定です。導入手順は「Linux」の節を参照してください。
 
 ## 必要なもの
 
@@ -67,7 +67,7 @@ cd ScriptChecker_v0.1.23
 ./install.sh --system    # 全ユーザー用(/usr/local/bin、sudo が要る)
 ```
 
-`install.sh` が、実行に必要な apt パッケージ(音声の `libasound2t64`、画面表示、ファイル選択ダイアログ用の `xdg-desktop-portal` など)を入れます。詳しくは同梱の `INSTALL-linux.md` を参照してください。台本の日本語表示には日本語フォント(`fonts-noto-cjk`)が必要で、これも `install.sh` が入れます。
+`install.sh` が、実行に必要な apt パッケージ(音声の `libasound2t64`、画面表示、ファイル選択ダイアログ用の `xdg-desktop-portal`、エラー表示用の `zenity` など)を入れます。詳しくは同梱の `INSTALL-linux.md` を参照してください。台本の日本語表示には日本語フォント(`fonts-noto-cjk`)が必要で、これも `install.sh` が入れます。
 
 ### ソースからのビルド
 
