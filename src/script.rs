@@ -202,4 +202,12 @@ mod tests {
         assert_eq!(items.len(), 2);
         assert!(matches!(items[1], ScriptItem::Line(ref line) if line.cast == "蒼真"));
     }
+
+    #[test]
+    fn parse_script_handles_crlf_and_bom() {
+        let crlf = parse_script("\u{feff}#paragraph[S01] 見出し\r\n[S01-L001] 話者:台詞\r\n");
+        let lf = parse_script("#paragraph[S01] 見出し\n[S01-L001] 話者:台詞\n");
+        assert_eq!(crlf.len(), 2);
+        assert_eq!(crlf, lf);
+    }
 }

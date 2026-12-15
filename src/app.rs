@@ -607,6 +607,60 @@ mod tests {
     }
 
     #[test]
+    fn load_project_accepts_japanese_and_space_in_path() {
+        let base = temp_project("jp-space");
+        let project_dir = base.join("動画 テスト").join("第1回");
+        std::fs::create_dir_all(project_dir.join("timeline")).expect("create nested directory");
+        let script_path = project_dir.join("第1回.txt");
+        let script = "#paragraph[S01] 見出し\n[S01-L001] 蒼真:こんにちは\n";
+        std::fs::write(&script_path, script).expect("write script");
+        std::fs::write(
+            project_dir.join("timeline").join("timeline.json"),
+            format!(
+                r#"{{"script_sha256":"{}","duration_ms":0,"sample_rate":48000,"lines":[{{"id":"S01-L001","start_ms":0,"end_ms":0,"text":"こんにちは","missing":false}}]}}"#,
+                crate::timeline::sha256_hex(script.as_bytes())
+            ),
+        )
+        .expect("write timeline");
+        let spec = WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: SampleFormat::Int,
+        };
+        let mut writer =
+            WavWriter::create(project_dir.join("full_dialogue.wav"), spec).expect("create wav");
+        writer.write_sample(0_i16).expect("write wav");
+        writer.finalize().expect("finalize wav");
+
+        let loaded = load_project(&script_path);
+        std::fs::remove_dir_all(&base).expect("remove project directory");
+        assert!(loaded.is_ok(), "{:?}", loaded.err());
+    }
+
+    #[test]
+    fn load_project_reports_missing_wav_path() {
+        let project_dir = temp_project("missing-wav-name");
+        let script_path = project_dir.join("第1回.txt");
+        let script = "[S01-L001] 蒼真:こんにちは\n";
+        std::fs::write(&script_path, script).expect("write script");
+        std::fs::write(
+            project_dir.join("timeline").join("timeline.json"),
+            format!(
+                r#"{{"script_sha256":"{}","duration_ms":0,"sample_rate":48000,"lines":[]}}"#,
+                crate::timeline::sha256_hex(script.as_bytes())
+            ),
+        )
+        .expect("write timeline");
+        let result = load_project(&script_path);
+        std::fs::remove_dir_all(project_dir).expect("remove project directory");
+        match result {
+            Err(error) => assert!(error.contains("full_dialogue.wav"), "{error}"),
+            Ok(_) => panic!("missing wav must fail"),
+        }
+    }
+
+    #[test]
     fn warns_only_when_audio_duration_differs_by_more_than_one_second() {
         for (name, timeline_duration, expects_warning) in [
             ("duration-warning", 0_u64, true),
