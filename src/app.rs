@@ -653,10 +653,54 @@ mod tests {
         )
         .expect("write timeline");
         let result = load_project(&script_path);
-        std::fs::remove_dir_all(project_dir).expect("remove project directory");
+        std::fs::remove_dir_all(&project_dir).expect("remove project directory");
         match result {
-            Err(error) => assert!(error.contains("full_dialogue.wav"), "{error}"),
+            Err(error) => {
+                // wav の置き場所(フォルダ込みのフルパス)が出ること。
+                let expected = project_dir.join("full_dialogue.wav").display().to_string();
+                assert!(error.contains(&expected), "{error}");
+            }
             Ok(_) => panic!("missing wav must fail"),
+        }
+    }
+
+    #[test]
+    fn load_project_wav_name_case_differs_by_platform() {
+        // temp_project が timeline/ を作る前提で、timeline.json と台本も置く。
+        let project_dir = temp_project("wav-case");
+        assert!(project_dir.join("timeline").is_dir());
+        let script_path = project_dir.join("第1回.txt");
+        let script = "[S01-L001] 蒼真:こんにちは\n";
+        std::fs::write(&script_path, script).expect("write script");
+        std::fs::write(
+            project_dir.join("timeline").join("timeline.json"),
+            format!(
+                r#"{{"script_sha256":"{}","duration_ms":0,"sample_rate":48000,"lines":[]}}"#,
+                crate::timeline::sha256_hex(script.as_bytes())
+            ),
+        )
+        .expect("write timeline");
+        let spec = WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: SampleFormat::Int,
+        };
+        // 大文字小文字だけが違う名前でしか wav を置かない。
+        let mut writer =
+            WavWriter::create(project_dir.join("Full_Dialogue.wav"), spec).expect("create wav");
+        writer.write_sample(0_i16).expect("write wav");
+        writer.finalize().expect("finalize wav");
+
+        let result = load_project(&script_path);
+        std::fs::remove_dir_all(&project_dir).expect("remove project directory");
+        if cfg!(windows) {
+            // Windows は大文字小文字を区別しないので同名として開ける。
+            assert!(result.is_ok(), "{:?}", result.err());
+        } else {
+            // Linux では無い扱い。クラッシュせず Err で、パス入りのメッセージを返す。
+            let error = result.err().expect("case-mismatched wav must fail on case-sensitive fs");
+            assert!(error.contains("full_dialogue.wav"), "{error}");
         }
     }
 
