@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    # ubuntu-latest は最新の Ubuntu LTS ランナーで、配布対象の Ubuntu 26.04 とは別物。
+    # ここではビルドとテストが通ることだけを確認する(26.04 での動作確認は別途行う)。
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ビルド依存を入れる
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libasound2-dev
+      # edition 2024 には Rust 1.85 以上が要るので stable を使う
+      - uses: dtolnay/rust-toolchain@stable
+      - name: ビルド
+        run: cargo build --release
+      - name: テスト
+        run: cargo test
