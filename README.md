@@ -11,14 +11,17 @@ YouTube 番組制作の公開前チェックを助ける、Windows と Linux (Ub
 
 ## ダウンロード
 
-ビルド済みの実行ファイル(Windows)は、[宇摩コードワークスのサイト](https://umacodeworks.jp/scriptchecker.html)で配布しています(GitHub には zip を置いていません)。
+ビルド済みの実行ファイル(Windows / Linux)は、[宇摩コードワークスのサイト](https://umacodeworks.jp/scriptchecker.html)で配布しています(GitHub には配布物を置いていません)。
 
 - 配布ページ: <https://umacodeworks.jp/scriptchecker.html>
-- v0.1.22 の zip(直接): <https://umacodeworks.jp/downloads/ScriptChecker_v0.1.22.zip>
+- Windows 版 v0.1.23 の zip(直接): <https://umacodeworks.jp/downloads/ScriptChecker_v0.1.23.zip>
+- Linux 版 v0.1.23 の tar.gz(直接、Ubuntu 26.04 x86_64 専用): <https://umacodeworks.jp/downloads/ScriptChecker_v0.1.23_linux-x86_64.tar.gz>
 
-zip には `scriptchecker.exe`・`README.md`・`LICENSE`・`THIRD-PARTY-NOTICES.txt` が入っています。展開して `scriptchecker.exe` を実行するだけで使えます(インストール不要)。配布用 zip は `scripts\package.ps1`、Linux 用の tar.gz は `scripts/package-linux.sh`(Ubuntu 26.04 上で実行)で作れます。
+**Windows 版**: zip には `scriptchecker.exe`・`README.md`・`LICENSE`・`THIRD-PARTY-NOTICES.txt` が入っています。展開して `scriptchecker.exe` を実行するだけで使えます(インストール不要)。
 
-Linux 版(Ubuntu 26.04 x86_64 専用、`ScriptChecker_v0.1.23_linux-x86_64.tar.gz`)は、同じ配布ページで配布予定です。導入手順は「Linux」の節を参照してください。
+**Linux 版**: tar.gz を展開して `install.sh` を実行します。手順は「Linux」の節と、同梱の `INSTALL-linux.md` を参照してください。
+
+配布用の zip は `scripts\package.ps1`(Windows)、tar.gz は `scripts/package-linux.sh`(Ubuntu 26.04 上)で作れます。
 
 ## 必要なもの
 
