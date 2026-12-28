@@ -11,7 +11,7 @@ use crate::{
     output::{Output, start_output},
     script::{ScriptItem, parse_script},
     timeline::{Timeline, Warnings, check_consistency, parse_timeline},
-    transport::{Mode, Transport},
+    transport::{DEFAULT_RATE, Mode, Transport},
     ui::{
         controls::{ControlState, apply_command, draw_controls},
         meter_view::{METER_PANEL_WIDTH, METER_WINDOW_S, MeterViewState, draw_meter},
@@ -119,10 +119,17 @@ impl App {
         self.last_script_directory = script_path.parent().map(Path::to_path_buf);
         match load_project(&script_path) {
             Ok(project) => {
-                let transport = Arc::new(Mutex::new(Transport::new(
-                    project.audio.frame_count(),
-                    project.audio.sample_rate,
-                )));
+                let transport = {
+                    let previous = self
+                        .transport
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    Arc::new(Mutex::new(replacement_transport(
+                        &previous,
+                        project.audio.frame_count(),
+                        project.audio.sample_rate,
+                    )))
+                };
                 let (output, output_error) = match start_output(
                     AudioData {
                         sample_rate: project.audio.sample_rate,
@@ -149,10 +156,18 @@ impl App {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// 別の台本を開くときの再生位置。速度の設定は引き継ぐ。
+fn replacement_transport(previous: &Transport, total_frames: u64, sample_rate: u32) -> Transport {
+    let mut transport = Transport::new(total_frames, sample_rate);
+    transport.set_rate(previous.rate());
+    transport
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct TransportSnapshot {
     position_ms: u64,
     mode: Mode,
+    rate: f64,
     seek_epoch: u64,
 }
 
@@ -161,6 +176,7 @@ impl TransportSnapshot {
         Self {
             position_ms: transport.position_ms(),
             mode: transport.mode(),
+            rate: transport.rate(),
             seek_epoch: transport.seek_epoch(),
         }
     }
@@ -169,6 +185,7 @@ impl TransportSnapshot {
         ControlState {
             position_ms: self.position_ms,
             mode: self.mode,
+            rate: self.rate,
         }
     }
 
@@ -200,6 +217,7 @@ impl eframe::App for App {
             .unwrap_or(TransportSnapshot {
                 position_ms: 0,
                 mode: Mode::Stopped,
+                rate: DEFAULT_RATE,
                 seek_epoch: 0,
             });
         let output_view = project_view_state(self.output_error.as_deref());
@@ -481,10 +499,12 @@ mod tests {
         let snapshot = TransportSnapshot {
             position_ms: 12_345,
             mode: Mode::Forward,
+            rate: 3.0,
             seek_epoch: 7,
         };
 
         assert_eq!(snapshot.control_state().position_ms, 12_345);
+        assert_eq!(snapshot.control_state().rate, 3.0);
         assert_eq!(snapshot.meter_position_ms(), 12_345);
         assert_eq!(snapshot.script_position_ms(), 12_345);
         assert!(!snapshot.is_stopped());
@@ -546,6 +566,18 @@ mod tests {
         assert!(state.show_project);
         assert!(!state.playback_enabled);
         assert_eq!(state.output_error.as_deref(), Some("48000Hz 非対応"));
+    }
+
+    #[test]
+    fn keeps_the_chosen_rate_when_another_script_is_opened() {
+        let mut previous = Transport::new(1_000, 1_000);
+        previous.set_rate(3.5);
+
+        let next = replacement_transport(&previous, 2_000, 48_000);
+
+        assert_eq!(next.rate(), 3.5);
+        assert_eq!(next.mode(), Mode::Stopped);
+        assert_eq!(next.position_ms(), 0);
     }
 
     #[test]
@@ -699,7 +731,9 @@ mod tests {
             assert!(result.is_ok(), "{:?}", result.err());
         } else {
             // Linux では無い扱い。クラッシュせず Err で、パス入りのメッセージを返す。
-            let error = result.err().expect("case-mismatched wav must fail on case-sensitive fs");
+            let error = result
+                .err()
+                .expect("case-mismatched wav must fail on case-sensitive fs");
             assert!(error.contains("full_dialogue.wav"), "{error}");
         }
     }

@@ -3,7 +3,11 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
-pub const FAST_RATE: f64 = 4.0;
+use crate::stretch::{Source, Stretcher};
+
+pub const DEFAULT_RATE: f64 = 2.0;
+pub const MIN_RATE: f64 = 1.0;
+pub const MAX_RATE: f64 = 5.0;
 pub const SKIP_MS: u64 = 10_000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -19,6 +23,9 @@ pub struct Transport {
     total_frames: u64,
     sample_rate: u32,
     mode: Mode,
+    /// 早送り・早戻しの速度(倍)。
+    rate: f64,
+    stretcher: Stretcher,
     run_origin_frames: f64,
     seek_epoch: u64,
     output_latency_frames: Arc<AtomicU64>,
@@ -31,6 +38,8 @@ impl Transport {
             total_frames,
             sample_rate,
             mode: Mode::Stopped,
+            rate: DEFAULT_RATE,
+            stretcher: Stretcher::default(),
             run_origin_frames: 0.0,
             seek_epoch: 0,
             output_latency_frames: Arc::new(AtomicU64::new(0)),
@@ -51,6 +60,21 @@ impl Transport {
         }
         self.run_origin_frames = audible;
         self.mode = mode;
+        self.stretcher.reset();
+    }
+
+    pub fn rate(&self) -> f64 {
+        self.rate
+    }
+
+    pub fn set_rate(&mut self, rate: f64) {
+        let rate = rate.clamp(MIN_RATE, MAX_RATE);
+        if rate == self.rate {
+            return;
+        }
+        // 遅延補正の量は速度で変わるので、表示位置が逆戻りしないよう起点を置き直す。
+        self.run_origin_frames = self.audible_position_frames();
+        self.rate = rate;
     }
 
     pub fn position_ms(&self) -> u64 {
@@ -71,10 +95,12 @@ impl Transport {
         };
         if at_or_past_boundary {
             self.mode = Mode::Stopped;
+            self.stretcher.reset();
         }
         if self.pos_frames != clamped {
             self.pos_frames = clamped;
             self.seek_epoch = self.seek_epoch.wrapping_add(1);
+            self.stretcher.reset();
         }
         self.run_origin_frames = requested.clamp(0.0, self.total_frames as f64);
     }
@@ -121,7 +147,20 @@ impl Transport {
                 self.stop_at_boundary();
                 break;
             };
-            output_frame.copy_from_slice(source);
+            if self.mode == Mode::Play {
+                output_frame.copy_from_slice(source);
+            } else {
+                self.stretcher.next_frame(
+                    &Source {
+                        samples,
+                        channels,
+                        direction: if self.mode == Mode::Rewind { -1 } else { 1 },
+                    },
+                    source_frame as i64,
+                    self.sample_rate,
+                    output_frame,
+                );
+            }
             self.advance();
             if self.at_boundary() {
                 self.stop_at_boundary();
@@ -140,8 +179,8 @@ impl Transport {
     fn advance(&mut self) {
         match self.mode {
             Mode::Play => self.pos_frames += 1.0,
-            Mode::Forward => self.pos_frames += FAST_RATE,
-            Mode::Rewind => self.pos_frames -= FAST_RATE,
+            Mode::Forward => self.pos_frames += self.rate,
+            Mode::Rewind => self.pos_frames -= self.rate,
             Mode::Stopped => {}
         }
     }
@@ -154,14 +193,15 @@ impl Transport {
         self.clamp_position();
         self.run_origin_frames = self.pos_frames;
         self.mode = Mode::Stopped;
+        self.stretcher.reset();
     }
 
     fn audible_position_frames(&self) -> f64 {
         let latency = self.output_latency_frames.load(Ordering::Relaxed) as f64;
         let compensated = match self.mode {
             Mode::Play => self.pos_frames - latency,
-            Mode::Forward => self.pos_frames - latency * FAST_RATE,
-            Mode::Rewind => self.pos_frames + latency * FAST_RATE,
+            Mode::Forward => self.pos_frames - latency * self.rate,
+            Mode::Rewind => self.pos_frames + latency * self.rate,
             Mode::Stopped => self.pos_frames,
         };
         match self.mode {
@@ -180,8 +220,8 @@ impl Transport {
         let latency = self.output_latency_frames.load(Ordering::Relaxed) as f64;
         let rendered = match mode {
             Mode::Play => audible_position + latency,
-            Mode::Forward => audible_position + latency * FAST_RATE,
-            Mode::Rewind => audible_position - latency * FAST_RATE,
+            Mode::Forward => audible_position + latency * self.rate,
+            Mode::Rewind => audible_position - latency * self.rate,
             Mode::Stopped => audible_position,
         };
         rendered.clamp(0.0, self.total_frames as f64)
@@ -211,19 +251,19 @@ mod tests {
     }
 
     #[test]
-    fn fast_forward_and_rewind_use_four_times_rate_and_reverse_samples() {
+    fn fast_forward_and_rewind_default_to_twice_the_rate_and_reverse_samples() {
         let samples = stereo_frames(1_000);
         let mut transport = Transport::new(1_000, 1_000);
         transport.set_mode(Mode::Forward);
         let mut output = vec![0.0; 20];
         transport.render(&samples, 2, &mut output);
-        assert_eq!(transport.position_ms(), 40);
+        assert_eq!(transport.position_ms(), 20);
 
         transport.seek_ms(500);
         transport.set_mode(Mode::Rewind);
         transport.render(&samples, 2, &mut output);
-        assert_eq!(output[..4], [500.0, -500.0, 496.0, -496.0]);
-        assert_eq!(transport.position_ms(), 460);
+        assert_eq!(output[..4], [500.0, -500.0, 499.0, -499.0]);
+        assert_eq!(transport.position_ms(), 480);
     }
 
     #[test]
@@ -258,14 +298,14 @@ mod tests {
 
         transport.set_mode(Mode::Rewind);
         transport.render(&samples, 2, &mut output);
-        assert_eq!(output[..4], [19_999.0, -19_999.0, 19_996.0, -19_996.0]);
+        assert_eq!(output[..4], [19_999.0, -19_999.0, 19_998.0, -19_998.0]);
         assert_eq!(transport.mode(), Mode::Rewind);
-        assert_eq!(transport.position_ms(), 19_960);
+        assert_eq!(transport.position_ms(), 19_980);
 
         transport.set_mode(Mode::Stopped);
         transport.render(&samples, 2, &mut output);
         assert!(output.iter().all(|sample| *sample == 0.0));
-        assert_eq!(transport.position_ms(), 19_960);
+        assert_eq!(transport.position_ms(), 19_980);
     }
 
     fn two_line_timeline() -> Timeline {
@@ -352,7 +392,7 @@ mod tests {
         transport.render(&samples, 2, &mut output);
         assert_eq!(transport.position_ms(), 1_000);
         transport.render(&samples, 2, &mut output);
-        assert_eq!(transport.position_ms(), 1_400);
+        assert_eq!(transport.position_ms(), 1_200);
     }
 
     #[test]
@@ -378,7 +418,7 @@ mod tests {
         let mut output = vec![0.0; 250];
         transport.render(&stereo_frames(2_000), 2, &mut output);
         transport.set_mode(Mode::Stopped);
-        assert_eq!(transport.position_ms(), 550);
+        assert_eq!(transport.position_ms(), 600);
         assert_eq!(current_line(&timeline, transport.position_ms()), Some(0));
 
         transport.seek_ms(50);
@@ -413,5 +453,98 @@ mod tests {
         transport.set_mode(Mode::Play);
         transport.seek_ms(30_001);
         assert_eq!(transport.position_ms(), 30_000);
+    }
+
+    const TONE_RATE: u32 = 8_000;
+    const TONE_HZ: f64 = 200.0;
+
+    fn tone(frames: usize) -> Vec<f32> {
+        (0..frames)
+            .map(|n| {
+                (std::f64::consts::TAU * TONE_HZ * n as f64 / f64::from(TONE_RATE)).sin() as f32
+            })
+            .collect()
+    }
+
+    /// 1 秒分を、出力コールバックのように細切れで取り出す。
+    fn render_one_second(mode: Mode, rate: f64) -> Vec<f32> {
+        let samples = tone(80_000);
+        let mut transport = Transport::new(80_000, TONE_RATE);
+        transport.seek_ms(5_000);
+        transport.set_rate(rate);
+        transport.set_mode(mode);
+        let mut output = vec![0.0; TONE_RATE as usize];
+        for chunk in output.chunks_mut(137) {
+            transport.render(&samples, 1, chunk);
+        }
+        output
+    }
+
+    fn rising_zero_crossings(samples: &[f32]) -> usize {
+        samples
+            .windows(2)
+            .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
+            .count()
+    }
+
+    #[test]
+    fn fast_modes_keep_the_original_pitch_without_dropouts() {
+        for mode in [Mode::Forward, Mode::Rewind] {
+            for rate in [1.5, 2.0, 3.3, 5.0] {
+                let output = render_one_second(mode, rate);
+                let crossings = rising_zero_crossings(&output);
+                assert!(
+                    (190..=210).contains(&crossings),
+                    "{mode:?} x{rate}: {crossings}Hz"
+                );
+                // 40 サンプル = 1 周期。どの周期も振幅が落ちないこと。
+                for (index, period) in output.chunks(40).enumerate() {
+                    let peak = period.iter().fold(0.0_f32, |peak, s| peak.max(s.abs()));
+                    assert!(peak > 0.8, "{mode:?} x{rate} period {index}: {peak}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rate_controls_how_far_the_position_moves() {
+        let samples = tone(80_000);
+        for (rate, forward_ms, rewind_ms) in [(1.0, 6_000, 4_000), (5.0, 10_000, 0)] {
+            for (mode, expected) in [(Mode::Forward, forward_ms), (Mode::Rewind, rewind_ms)] {
+                let mut transport = Transport::new(80_000, TONE_RATE);
+                transport.seek_ms(5_000);
+                transport.set_rate(rate);
+                transport.set_mode(mode);
+                let mut output = vec![0.0; TONE_RATE as usize];
+                transport.render(&samples, 1, &mut output);
+                assert_eq!(transport.position_ms(), expected, "{mode:?} x{rate}");
+            }
+        }
+    }
+
+    #[test]
+    fn rate_is_limited_to_the_slider_range() {
+        let mut transport = Transport::new(1_000, 1_000);
+        assert_eq!(transport.rate(), DEFAULT_RATE);
+        transport.set_rate(0.2);
+        assert_eq!(transport.rate(), MIN_RATE);
+        transport.set_rate(9.0);
+        assert_eq!(transport.rate(), MAX_RATE);
+    }
+
+    #[test]
+    fn changing_rate_while_running_does_not_move_the_position_backwards() {
+        let samples = stereo_frames(5_000);
+        let mut transport = Transport::new(5_000, 1_000);
+        transport.seek_ms(1_000);
+        transport.set_output_latency_frames(100);
+        transport.set_mode(Mode::Forward);
+        let mut output = vec![0.0; 600];
+        transport.render(&samples, 2, &mut output);
+        let before = transport.position_ms();
+
+        transport.set_rate(5.0);
+
+        assert_eq!(transport.position_ms(), before);
     }
 }

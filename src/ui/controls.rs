@@ -1,19 +1,21 @@
-use crate::transport::{Mode, SKIP_MS, Transport};
+use crate::transport::{MAX_RATE, MIN_RATE, Mode, SKIP_MS, Transport};
 use eframe::egui;
 
 const MIN_SLIDER_WIDTH: f32 = 24.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ControlState {
     pub position_ms: u64,
     pub mode: Mode,
+    pub rate: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ControlCommand {
     SetMode(Mode),
     Skip(i64),
     Seek(u64),
+    SetRate(f64),
 }
 
 pub fn apply_command(transport: &mut Transport, command: ControlCommand) {
@@ -21,6 +23,7 @@ pub fn apply_command(transport: &mut Transport, command: ControlCommand) {
         ControlCommand::SetMode(mode) => transport.set_mode(mode),
         ControlCommand::Skip(delta_ms) => transport.skip_ms(delta_ms),
         ControlCommand::Seek(position_ms) => transport.seek_ms(position_ms as i64),
+        ControlCommand::SetRate(rate) => transport.set_rate(rate),
     }
 }
 
@@ -49,11 +52,29 @@ pub fn draw_controls(
             if let Some(next) = mode_button(ui, "⏩", Mode::Forward, state.mode) {
                 command = Some(next);
             }
+            if let Some(next) = rate_slider(ui, state.rate) {
+                command = Some(next);
+            }
         });
 
         command = command.or(draw_seek_row(ui, state.position_ms, total_ms).0);
     });
     command
+}
+
+/// `⏪` と `⏩` の速度を選ぶスライダー。
+fn rate_slider(ui: &mut egui::Ui, initial_rate: f64) -> Option<ControlCommand> {
+    let mut rate = initial_rate;
+    ui.separator();
+    ui.label("速度");
+    ui.add(
+        egui::Slider::new(&mut rate, MIN_RATE..=MAX_RATE)
+            .step_by(0.1)
+            .fixed_decimals(1)
+            .suffix("倍"),
+    )
+    .changed()
+    .then_some(ControlCommand::SetRate(rate))
 }
 
 fn draw_seek_row(
@@ -156,6 +177,13 @@ mod tests {
         assert_eq!(transport.position_ms(), 12_345);
         apply_command(&mut transport, ControlCommand::Skip(-(SKIP_MS as i64)));
         assert_eq!(transport.position_ms(), 2_345);
+    }
+
+    #[test]
+    fn applies_the_rate_chosen_on_the_slider() {
+        let mut transport = Transport::new(60_000, 1_000);
+        apply_command(&mut transport, ControlCommand::SetRate(3.5));
+        assert_eq!(transport.rate(), 3.5);
     }
 
     #[test]

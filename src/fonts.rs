@@ -101,7 +101,10 @@ mod tests {
         let names: Vec<&str> = c.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["YuGothM.ttc", "meiryo.ttc", "msgothic.ttc"]);
         for (n, p) in &c {
-            assert!(p.to_string_lossy().ends_with(&format!(r"C:\Windows\Fonts\{n}")));
+            assert!(
+                p.to_string_lossy()
+                    .ends_with(&format!(r"C:\Windows\Fonts\{n}"))
+            );
         }
     }
 
@@ -121,7 +124,10 @@ mod tests {
             let s = p.to_string_lossy();
             s.contains("ipaexg.ttf")
         }));
-        assert!(c.iter().any(|(_, p)| p.to_string_lossy().contains("ipag.ttf")));
+        assert!(
+            c.iter()
+                .any(|(_, p)| p.to_string_lossy().contains("ipag.ttf"))
+        );
     }
 
     #[test]
@@ -129,20 +135,32 @@ mod tests {
         let out = "Noto Sans CJK JP,Noto Sans CJK JP Regular|/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc";
         assert_eq!(
             parse_fc_match(out),
-            Some(PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"))
+            Some(PathBuf::from(
+                "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+            ))
         );
-        assert!(parse_fc_match("IPAexGothic|/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf").is_some());
+        assert!(
+            parse_fc_match("IPAexGothic|/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf")
+                .is_some()
+        );
     }
 
     #[test]
     fn parse_fc_match_rejects_non_cjk_fallback() {
-        assert_eq!(parse_fc_match("DejaVu Sans|/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"), None);
+        assert_eq!(
+            parse_fc_match("DejaVu Sans|/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+            None
+        );
         assert_eq!(parse_fc_match(""), None);
         assert_eq!(parse_fc_match("garbage"), None);
     }
 
     #[test]
     fn linux_candidates_have_no_windows_paths() {
-        assert!(font_candidates(false).iter().all(|(_, p)| !p.to_string_lossy().contains(r"C:\")));
+        assert!(
+            font_candidates(false)
+                .iter()
+                .all(|(_, p)| !p.to_string_lossy().contains(r"C:\"))
+        );
     }
 }
