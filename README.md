@@ -14,8 +14,8 @@ YouTube 番組制作の公開前チェックを助ける、Windows と Linux (Ub
 ビルド済みの実行ファイル(Windows / Linux)は、[宇摩コードワークスのサイト](https://umacodeworks.jp/scriptchecker.html)で配布しています(GitHub には配布物を置いていません)。
 
 - 配布ページ: <https://umacodeworks.jp/scriptchecker.html>
-- Windows 版 v0.1.23 の zip(直接): <https://umacodeworks.jp/downloads/ScriptChecker_v0.1.23.zip>
-- Linux 版 v0.1.23 の tar.gz(直接、Ubuntu 26.04 x86_64 専用): <https://umacodeworks.jp/downloads/ScriptChecker_v0.1.23_linux-x86_64.tar.gz>
+- Windows 版 v0.1.24 の zip(直接): <https://umacodeworks.jp/downloads/ScriptChecker_v0.1.24.zip>
+- Linux 版 v0.1.24 の tar.gz(直接、Ubuntu 26.04 x86_64 専用): <https://umacodeworks.jp/downloads/ScriptChecker_v0.1.24_linux-x86_64.tar.gz>
 
 **Windows 版**: zip には `scriptchecker.exe`・`README.md`・`LICENSE`・`THIRD-PARTY-NOTICES.txt` が入っています。展開して `scriptchecker.exe` を実行するだけで使えます(インストール不要)。
 
@@ -64,8 +64,8 @@ cargo run --release -- ~/動画/第60回/第60回.txt
 ### 配布版の導入
 
 ```bash
-tar -xzf ScriptChecker_v0.1.23_linux-x86_64.tar.gz
-cd ScriptChecker_v0.1.23
+tar -xzf ScriptChecker_v0.1.24_linux-x86_64.tar.gz
+cd ScriptChecker_v0.1.24
 ./install.sh             # 自分のユーザー用(~/.local/bin)
 ./install.sh --system    # 全ユーザー用(/usr/local/bin、sudo が要る)
 ```
